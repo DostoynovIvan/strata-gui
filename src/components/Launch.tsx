@@ -108,13 +108,14 @@ export default function Launch({ onLaunched }: Props) {
     setCustomSetInput('');
   };
 
-  const handleLaunch = async () => {
+  const handleLaunch = async (saveOverride?: string) => {
     setIsLaunching(true);
     setOutput('');
     setError('');
     try {
       const sets = [...customSets];
       if (spec > 0) sets.push(`spec=${spec}`);
+      const presetName = saveOverride ?? (savePreset || undefined);
 
       const opts: Record<string, any> = {
         preset: preset || undefined,
@@ -136,7 +137,7 @@ export default function Launch({ onLaunched }: Props) {
         api_key: noApiKey ? undefined : apiKey || undefined,
         new_key: newKey || undefined,
         no_api_key: noApiKey || undefined,
-        save_preset: savePreset || undefined,
+        save_preset: presetName,
         gpu: gpu || undefined,
         gpu_roles: gpuRoles || undefined,
         pool_cores: poolCores || undefined,
@@ -193,9 +194,19 @@ export default function Launch({ onLaunched }: Props) {
               </button>
             </div>
           ) : (
-            <button onClick={handleLaunch} disabled={isLaunching} className="btn btn-primary px-6">
-              {isLaunching ? <><Loader2 size={13} className="animate-spin" />{t('launch.starting')}</> : <><Play size={13} />{t('common.start')}</>}
-            </button>
+            <>
+              <button
+                onClick={() => handleLaunch(savePreset || `Preset ${presets.length + 1}`)}
+                disabled={isLaunching}
+                className="btn btn-ghost"
+                title={t('launch.savePresetBtn.desc')}
+              >
+                <Save size={13} />{t('launch.savePresetBtn')}
+              </button>
+              <button onClick={() => handleLaunch()} disabled={isLaunching} className="btn btn-primary px-6">
+                {isLaunching ? <><Loader2 size={13} className="animate-spin" />{t('launch.starting')}</> : <><Play size={13} />{t('common.start')}</>}
+              </button>
+            </>
           )}
         </div>
       </div>

@@ -100,6 +100,10 @@ export async function getStrataPath() {
   return invoke<string>('get_strata_path');
 }
 
+export async function findStrataCandidates() {
+  return invoke<string[]>('find_strata_candidates');
+}
+
 export async function setStrataPath(path: string) {
   return invoke<string>('set_strata_path', { path });
 }

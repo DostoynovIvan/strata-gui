@@ -72,6 +72,30 @@ fn find_candidates() -> Vec<String> {
     if cfg!(windows) {
         if let Ok(ld) = std::env::var("LOCALAPPDATA") {
             let ld = std::path::Path::new(&ld);
+            // Real Strata CLI (Python-based terminal install):
+            // %LOCALAPPDATA%\Strata\terminal\current\bin\strata.cmd
+            // Must come first: engine binaries (components\engine) do not know CLI commands.
+            let term_current = ld.join("Strata").join("terminal").join("current").join("bin").join("strata.cmd");
+            if term_current.exists() { v.push(term_current.to_string_lossy().into_owned()); }
+            // Other terminal versions (newest wins)
+            let term_root = ld.join("Strata").join("terminal");
+            if let Ok(entries) = std::fs::read_dir(&term_root) {
+                let mut best: Option<(u64, String)> = None;
+                for e in entries.flatten() {
+                    let name = e.file_name().to_string_lossy().to_string();
+                    if name == "current" { continue; }
+                    let c = e.path().join("bin").join("strata.cmd");
+                    if c.is_file() {
+                        let mtime = e.path().metadata().and_then(|m| m.modified()).ok()
+                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map(|d| d.as_secs()).unwrap_or(0);
+                        if best.as_ref().map_or(true, |(t, _)| mtime >= *t) {
+                            best = Some((mtime, c.to_string_lossy().into_owned()));
+                        }
+                    }
+                }
+                if let Some((_, p)) = best { v.push(p); }
+            }
             for s in &["Programs\\strata\\bin\\strata.exe", "Strata\\strata.exe", "Local\\Strata\\strata.exe"] {
                 let p = ld.join(s);
                 if p.exists() { v.push(p.to_string_lossy().into_owned()); }
@@ -127,10 +151,13 @@ fn resolve_bin(bin: &str) -> Option<String> {
     // Bare name: search PATH so we never CreateProcess a missing .exe (Windows toast).
     if !bin.contains(std::path::MAIN_SEPARATOR) {
         if let Ok(paths) = std::env::var("PATH") {
+            let exts: Vec<&str> = if cfg!(windows) { vec![".exe", ".cmd", ".bat"] } else { vec![""] };
             for dir in paths.split(if cfg!(windows) { ';' } else { ':' }) {
                 if dir.is_empty() { continue; }
-                let cand = std::path::Path::new(dir).join(bin);
-                if cand.is_file() { return Some(cand.to_string_lossy().into_owned()); }
+                for ext in &exts {
+                    let cand = std::path::Path::new(dir).join(format!("{}{}", bin, ext));
+                    if cand.is_file() { return Some(cand.to_string_lossy().into_owned()); }
+                }
             }
         }
     }
@@ -152,9 +179,25 @@ fn new_cmd(bin: &str) -> Command {
     c
 }
 
+/// Spawn a CLI child. .cmd/.bat launchers must run through cmd.exe
+/// (CreateProcess does not execute batch files directly).
+fn spawn_cli(bin: &str, args: &[String]) -> Command {
+    let lower = bin.to_lowercase();
+    if lower.ends_with(".cmd") || lower.ends_with(".bat") {
+        let mut c = new_cmd("cmd.exe");
+        c.arg("/c").arg(bin);
+        c.args(args);
+        c
+    } else {
+        let mut c = new_cmd(bin);
+        c.args(args);
+        c
+    }
+}
+
 fn run_cmd(args: Vec<String>) -> CmdOut {
     let bin = args[0].clone();
-    let out = new_cmd(&bin).args(&args[1..]).output();
+    let out = spawn_cli(&bin, &args[1..]).output();
     match out {
         Ok(o) => CmdOut {
             success: o.status.success(),
@@ -275,7 +318,7 @@ async fn launch_strata(state: tauri::State<'_, AppConfig>, options: LaunchOption
     };
     let mut full = vec![full_bin];
     full.extend(args);
-    let out = new_cmd(&full[0]).args(&full[1..]).output().map_err(|e| e.to_string())?;
+    let out = spawn_cli(&full[0], &full[1..]).output().map_err(|e| e.to_string())?;
     Ok(CmdOut {
         success: out.status.success(),
         stdout: String::from_utf8_lossy(&out.stdout).into(),
@@ -297,7 +340,7 @@ async fn stop_strata(state: tauri::State<'_, AppConfig>, preset: Option<String>)
         }),
     };
     let mut full = vec![full_bin]; full.extend(a);
-    let out = new_cmd(&full[0]).args(&full[1..]).output().map_err(|e| e.to_string())?;
+    let out = spawn_cli(&full[0], &full[1..]).output().map_err(|e| e.to_string())?;
     Ok(CmdOut { success: out.status.success(), stdout: String::from_utf8_lossy(&out.stdout).into(), stderr: String::from_utf8_lossy(&out.stderr).into() })
 }
 
@@ -401,7 +444,14 @@ async fn get_doctor(state: tauri::State<'_, AppConfig>, live: bool) -> Result<Cm
 
 #[tauri::command]
 async fn check_update(state: tauri::State<'_, AppConfig>) -> Result<CmdOut, String> {
-    Ok(cmd(&state, vec!["update".into()]))
+    // Read-only update check. Bare `update` would download & install!
+    Ok(cmd(&state, vec!["components".into(), "update".into(), "--check".into()]))
+}
+
+/// All strata CLI candidates found on this system (for the Settings UI).
+#[tauri::command]
+async fn find_strata_candidates() -> Result<Vec<String>, String> {
+    Ok(find_candidates())
 }
 
 #[tauri::command]
@@ -557,7 +607,7 @@ pub fn run() {
             get_topo, get_doctor, check_update,
             engine_use, engine_rollback, engine_remove,
             get_strata_path, set_strata_path, get_config, set_config,
-            install_strata,
+            install_strata, find_strata_candidates,
             start_monitor, stop_monitor,
         ])
         .run(tauri::generate_context!())

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { Save, Eye, Key, AlertTriangle, Download, CheckCircle, Loader2, Settings as SettingsIcon, Globe, Languages } from 'lucide-react';
-import { getStrataPath, setStrataPath, installStrata } from '../api';
+import { Save, Eye, Key, AlertTriangle, Download, CheckCircle, Loader2, Settings as SettingsIcon, Globe, Languages, Search } from 'lucide-react';
+import { getStrataPath, setStrataPath, installStrata, findStrataCandidates } from '../api';
 import { useI18n, Lang } from '../i18n';
 import { Panel, Section, Field, OutputBox } from '../ui';
 
@@ -16,6 +16,8 @@ export default function SettingsPage() {
   const [installing, setInstalling] = useState(false);
   const [installResult, setInstallResult] = useState('');
   const [strataFound, setStrataFound] = useState(true);
+  const [candidates, setCandidates] = useState<string[]>([]);
+  const [searching, setSearching] = useState(false);
 
   const [defaultContext, setDefaultContext] = useState('128k');
   const [defaultKv, setDefaultKv] = useState('int8');
@@ -65,6 +67,25 @@ export default function SettingsPage() {
     setSaved(true);
     flash(t('common.saved'));
     setTimeout(() => setSaved(false), 2000);
+  };
+
+  const handleSearch = async () => {
+    setSearching(true);
+    try {
+      const list = await findStrataCandidates();
+      setCandidates(list);
+      if (list.length > 0) {
+        const current = (await getStrataPath()) || '';
+        const best = list.find(p => p === current) || list[0];
+        setStrataPath(best);
+        flash(`${t('settings.foundCount')}: ${best}`);
+      } else {
+        flash(t('settings.noCandidates'), true);
+      }
+    } catch (e: any) {
+      flash(String(e), true);
+    }
+    setSearching(false);
   };
 
   const handleSetPath = async () => {
@@ -144,6 +165,28 @@ export default function SettingsPage() {
           <div className={`rounded-lg p-3 border text-xs font-mono whitespace-pre-wrap ${installOk ? 'bg-green-950/30 border-green-900/50 text-green-300' : 'bg-red-950/30 border-red-900/50 text-red-300'}`}>
             {installOk && <CheckCircle size={12} className="inline mr-1.5" />}
             {installResult}
+          </div>
+        )}
+
+        <Field label={t('settings.find')} desc={t('settings.find.desc')}>
+          <div className="flex gap-2">
+            <button onClick={handleSearch} disabled={searching} className="btn btn-cyan text-xs">
+              {searching ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
+              {t('settings.find')}
+            </button>
+            <button onClick={handleInstall} disabled={installing} className="btn btn-ghost text-xs">
+              {installing ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+              {t('settings.install')}
+            </button>
+          </div>
+        </Field>
+        {candidates.length > 0 && (
+          <div className="mt-2 space-y-1">
+            {candidates.map((c, i) => (
+              <button key={i} onClick={() => setStrataPath(c)} className="block w-full text-left px-3 py-1.5 rounded-lg text-[11px] font-mono text-gray-400 hover:text-cyan-300 hover:bg-cyan-500/5 border border-strata-border/60 transition-colors">
+                {c}
+              </button>
+            ))}
           </div>
         )}
 

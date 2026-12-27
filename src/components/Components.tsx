@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Cpu, RotateCcw, Terminal, Download, Play, Trash2 } from 'lucide-react';
 import { listEngines, checkUpdate, engineRollback, engineUse, engineRemove, getTopo, getDoctor } from '../api';
 import { useI18n } from '../i18n';
@@ -16,12 +16,13 @@ export default function Components() {
     try {
       const res = await listEngines();
       if (res.success) {
-        setEngines(res.stdout.trim().split('\n').filter(Boolean).map((l: string) => l.trim()));
+        // Only version lines like "0.1.94   829 MB  cuda-cuda13   in use, newest"
+        setEngines(res.stdout.trim().split('\n').filter((l: string) => /^\s*\d+\.\d+/.test(l)).map((l: string) => l.trim()));
       }
     } catch { /* ignore */ }
   };
 
-  useState(() => { load(); });
+  useEffect(() => { load(); }, []);
 
   const handleUpdate = async () => {
     setLoading(true);
